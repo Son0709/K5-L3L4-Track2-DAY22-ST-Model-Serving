@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import math
+import shlex
 from pathlib import Path
 
 from _common import ROOT, find_model, save, stamp, table
@@ -66,6 +67,7 @@ def main():
     ap.add_argument("--stop-factor", type=float, default=2.5, help="bỏ các rate cao hơn khi p95 TTFT > factor × SLO")
     ap.add_argument("--timeout", type=float, default=30.0, help="request lâu hơn thế bị tính là lỗi (đã vỡ SLO)")
     ap.add_argument("--port", type=int, default=8792)
+    ap.add_argument("--server-args", default="", help='cờ thêm cho llama-server, một chuỗi: --server-args="-fit off"')
     a = ap.parse_args()
     model = find_model(a.model, "*Q4_K_M*.gguf")
     make = payload_fn(a.prefix, a.n_predict)
@@ -74,7 +76,7 @@ def main():
     rates, curves = a.rates, []
     for np_ in a.np:
         log = ROOT / "results" / "logs" / f"sweep-np{np_}.log"
-        with llama_server(model, a.port, per_slot * np_, np_, log=log) as (url, argv):
+        with llama_server(model, a.port, per_slot * np_, np_, extra=shlex.split(a.server_args), log=log) as (url, argv):
             # Warm-up: llama.cpp keeps one cache PER SLOT. np requests at once put the shared prefix into every slot
             # (otherwise the first requests of the sweep pay a cold 3k-token prefill on each new slot).
             warm = asyncio.run(warm_up(url, make, np_))
