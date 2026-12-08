@@ -51,7 +51,12 @@ def save(name: str, data: dict) -> Path:
     p = RESULTS / name
     text = json.dumps(data, ensure_ascii=False, indent=1)
     # results/ gets committed: write the lab folder as "." and the home folder as "~", so no username leaks.
-    text = text.replace(json.dumps(str(ROOT))[1:-1] + "/", "").replace(json.dumps(str(Path.home()))[1:-1], "~")
+    # Windows paths appear as C:\...\ (JSON-escaped) or C:/...: strip the lab folder in every spelling.
+    for root in {json.dumps(str(ROOT))[1:-1], json.dumps(ROOT.as_posix())[1:-1]}:
+        for sep in ("/", "\\\\", "\\"):
+            text = text.replace(root + sep, "")
+    for home in {json.dumps(str(Path.home()))[1:-1], json.dumps(Path.home().as_posix())[1:-1]}:
+        text = text.replace(home, "~")
     p.write_text(text, encoding="utf-8")
     print(f"→ {p.relative_to(ROOT)}")
     return p
