@@ -5,7 +5,7 @@ Model: Qwen3-1.7B (GGUF của unsloth; máy 16 GB RAM nhưng GPU chỉ 4 GB, dù
 
 ## Khuyến nghị
 
-Dùng llama-server (llama.cpp b12977, CUDA) với **Qwen3-1.7B-Q4_K_M**, `-np 1`, prompt đặt khối system + tool cố định ở đầu. Ở SLO TTFT p95 ≤ 2 s và ITL ≤ 100 ms, knee của `-np 1` là **2,653 req/s** (p95 TTFT 1,19 s, ITL p50 11 ms), goodput cao nhất 2,22 req/s. Q4_K_M qua cả cửa 1 (KLD 0,0228; top-1 90,6 %) lẫn cửa 3 (21/30, không tụt so với BF16), nhưng top-1 chỉ hơn ngưỡng 90 % một chút; nếu cần biên an toàn rộng hơn thì dùng Q8_0 (qua gate với KLD 0,0012), đổi lại decode chậm hơn 1,43 lần (78,7 so với 112,7 t/s). `-np 2` cho cùng knee mà ITL cao hơn, `-np 4` không có knee trên máy này.
+Dùng llama-server (llama.cpp b12977, CUDA) với **Qwen3-1.7B-Q4_K_M**, `-np 1`, prompt đặt khối system + tool cố định ở đầu. Ở SLO TTFT p95 ≤ 2 s và ITL ≤ 100 ms, knee của `-np 1` là **2,653 req/s** (p95 TTFT 1,19 s, ITL p50 11 ms), goodput cao nhất 2,22 req/s. Q4_K_M qua cả cửa 1 (KLD 0,0228; top-1 90,6 %) lẫn cửa 3 (21/30, không tụt so với BF16), nhưng top-1 chỉ hơn ngưỡng 90 % một chút; nếu cần biên an toàn rộng hơn thì dùng Q8_0 (qua gate với KLD 0,0012), đổi lại decode chậm hơn 1,43 lần (78,7 so với 112,7 t/s). `-np 2` và `-np 4` có knee thấp hơn (1,99 req/s) và ITL cao hơn, nên thêm slot không đáng trên máy này.
 
 | | Giá trị | Lấy từ |
 |---|---|---|
@@ -52,17 +52,17 @@ Quant tăng tốc decode (44,8 → 78,7 → 112,7 t/s; Q4_K_M nhanh hơn Q8_0 kh
 
 **Dự đoán (viết trước khi đo):** máy chỉ có CPU i5-11400H và GPU 4 GB (llama.cpp bản CPU hoặc GPU tuỳ bản cài), nên tính toán là nút cổ chai và thêm slot không tăng thông lượng: `-np 1` hoặc `-np 2` cho knee cao nhất, `-np 4` chỉ làm ITL tệ hơn. Knee dự kiến cỡ 0,5–1,5 req/s. Với 1.7B Q4_K_M, decode dự kiến cỡ 15–30 token/s trên CPU nên ITL ≤ 100 ms có thể đạt ở `-np 1` nhưng vượt khi thêm slot; nếu vượt thì ghi rõ trong báo cáo.
 
-**Kết quả** (Qwen3-1.7B-Q4_K_M, GPU, open-loop Poisson, 20 request mỗi mức, cùng một chuỗi đến cho mọi mức, prefix chung đã được warm-up vào mọi slot, `-fit off`, `--n-predict 32`, `-c = 4096 × -np`). SLO ghi trước khi đo: TTFT p95 ≤ 2 s, ITL ≤ 100 ms. Rate tự chọn theo thời gian phục vụ một request chạy một mình.
+**Kết quả** (Qwen3-1.7B-Q4_K_M, GPU, open-loop Poisson, 20 request mỗi mức, cùng một chuỗi đến cho mọi mức, prefix chung đã được warm-up vào mọi slot, `-fit off`, `--n-predict 32`, `-c = 4096 × -np`). SLO ghi trước khi đo: TTFT p95 ≤ 2 s, ITL ≤ 100 ms. Rate chọn tay (0,4 → 3,98 req/s) và dùng chung cho cả ba mức `-np`.
 
 | `-np` | p95 TTFT (s) tại rate 1,327 / 1,99 / 2,653 / 3,316 / 3,98 | Knee (req/s) | ITL p50 (ms) | Goodput max (req/s) |
 |---|---|---|---|---|
-| 1 | 0,63 / 0,84 / **1,19** / 2,01 / 2,60 | **2,653** | 11 → 12 | 2,22 |
-| 2 | 0,93 / 0,82 / **1,21** / 2,50 / 3,90 | **2,653** | 14 → 21 | 2,17 |
-| 4 | 3,66 / 4,58 (dừng sớm) | không có | 18 → 22 | 0,89 |
+| 1 | 0,82 / 0,87 / **1,23** / 2,05 / 2,67 | **2,653** | 11 → 12 | 2,20 |
+| 2 | 1,80 / **1,81** / 2,31 / 2,83 / 4,60 | **1,99** | 13 → 22 | 1,77 |
+| 4 | 1,16 / **1,21** / 2,32 / 5,30 / – | **1,99** | 15 → 26 | 1,76 |
 
-Knee là rate cao nhất còn dưới SLO và hàng chờ không dài ra: ở `-np 1`, mức 3,316 req/s cho p95 2,01 s (vượt SLO) và hàng chờ dài ra. Thêm slot không giúp được gì: `-np 2` cho cùng knee và goodput gần như bằng nhau (2,17 so với 2,22), nhưng mỗi bước decode chậm hơn (ITL p50 11 → 14 ms, lên 21 ms ở 3,316 req/s), vì một GPU 4 GB đã gần hết sức tính ở một slot. Dự đoán trước khi đo đúng ở nửa đầu (`-np 1` hoặc `-np 2` tốt nhất, `-np 4` tệ) và **sai** ở con số: knee thực tế 2,65 req/s, cao hơn nhiều so với dự đoán 0,5–1,5 req/s; ITL cũng không vượt 100 ms ở bất kỳ mức nào của `-np 1` và `-np 2`.
+Knee là rate cao nhất còn dưới SLO và hàng chờ không dài ra: ở `-np 1`, mức 3,316 req/s cho p95 2,05 s (vượt SLO) và hàng chờ dài ra. Thêm slot không giúp được gì: `-np 1` có knee cao nhất (2,653) và goodput cao nhất (2,20 req/s), `-np 2` và `-np 4` đều dừng ở 1,99 req/s với goodput thấp hơn (1,77 và 1,76), và ITL chậm hơn khi tải cao (11 → 12 ms so với 13 → 22 ms và 15 → 26 ms), vì một GPU 4 GB đã gần hết sức tính ở một slot. ITL không vượt 100 ms ở bất kỳ mức nào. Dự đoán trước khi đo đúng ở nửa đầu (`-np 1` hoặc `-np 2` tốt nhất, thêm slot không tăng thông lượng) và **sai** ở con số: knee thực tế 2,65 req/s, cao hơn nhiều so với dự đoán 0,5–1,5 req/s. Dự đoán "`-np 4` chỉ làm ITL tệ hơn" gần đúng: knee thấp hơn `-np 1` và ITL cao hơn.
 
-`-np 4` là ca đặc biệt và không nên đọc như "bốn slot chậm hơn hai slot". Ở lần chạy đầu (`-fit` mặc định, `results/sweep_fit_on.json`) llama-server tự giảm xuống 21/29 layer trên GPU để chừa 1 GiB VRAM trống, nên một request chạy một mình mất 2,24 s và ITL 101 ms. Chạy lại với `-fit off` (29/29 layer) cải thiện rõ (ITL 18 ms, goodput 0,12 → 0,89 req/s, request đơn 1,61 s) nhưng p95 TTFT vẫn 3,66 s ngay ở 1,327 req/s, và một request đơn vẫn có TTFT 1,23 s dù cache_n 2.986. Chúng tôi chưa xác định nguyên nhân phần còn lại; giả thuyết (chưa kiểm chứng) là VRAM sát giới hạn (khoảng 2.900 trên 3.290 MiB trống) hoặc tranh chấp CPU giữa các slot. Hai lần chạy cho knee của `-np 1` và `-np 2` gần như trùng nhau (2,68 và 2,653 req/s; khác chút vì rate tự chọn khác nhau).
+Hai điều cần đọc kèm: (1) kết quả của `-np 2` và `-np 4` dao động giữa các lần chạy. Ở lần chạy trước (rate tự chọn, `-fit off`) `-np 2` cho knee 2,653 (p95 1,21 s tại 2,653 req/s) còn lần này 1,99 (p95 2,31 s), nên với 20 request mỗi mức, thứ tự giữa `-np 2` và `-np 4` không đáng tin; chỉ kết luận "`-np 1` không thua" là có cơ sở. Ở `-np 4`, mức 0,6 req/s cho p95 1,71 s trong khi mức 0,8 chỉ 0,93 s: răng cưa của 20 request, không phải xu hướng. (2) Lần chạy đầu với `-fit` mặc định (`results/sweep_fit_on.json`) llama-server tự giảm xuống 21/29 layer trên GPU để chừa 1 GiB VRAM trống (xác nhận bằng log `-v`), nên `-np 4` khi đó có request đơn 2,24 s và ITL 101 ms; đó là hiệu ứng cấu hình, không phải của bốn slot. Ở một lần chạy `-fit off` trước đó, request đơn của `-np 4` có TTFT 1,23 s, nhưng lần này chỉ 0,76 s; chúng tôi không tái lập được hiện tượng đó và chưa xác định nguyên nhân (nghi do GPU dùng chung với Windows hoặc VRAM sát giới hạn, chưa kiểm chứng).
 
 ![Knee](../results/sweep.svg)
 
@@ -70,7 +70,7 @@ Knee là rate cao nhất còn dưới SLO và hàng chờ không dài ra: ở `-
 
 - **Model nhỏ hơn đề:** Qwen3-1.7B thay cho 8B; với 8B mỗi request lâu hơn nhiều nên knee thấp hơn, và thứ tự các `-np` có thể khác.
 - **Môi trường đo:** chạy trong WSL2 Ubuntu với GPU RTX 3050 Ti 4 GB (VRAM trống khoảng 3,3 GB vì Windows cũng dùng GPU), không phải máy gốc macOS của đề; các số GPU này không so được với số CPU. Máy còn chạy các tiến trình khác lúc tải model nên số có thể nhiễu.
-- **`-np 4` chưa giải thích hết:** xem mục 4. Chúng tôi không dùng được `-np 8`.
+- **Dao động giữa các lần chạy:** knee của `-np 2` và `-np 4` thay đổi giữa hai lần chạy (xem mục 4), và một hiện tượng TTFT cao của `-np 4` không tái lập được; chưa đo `-np 8`.
 - **Quant của unsloth** có thể là quant động (UD), không hoàn toàn giống quant chuẩn của llama.cpp. Base logits do chúng tôi tự tính từ BF16 cùng nguồn (`--base-model`), không phải file của GV.
 - **Tập KLD nhỏ:** 8 chunk × 512 token văn bản LogiX tự sinh. Top-1 của Q4_K_M (90,6 %) chỉ hơn ngưỡng 90 % một chút nên kết luận "qua gate" nhạy với tập này.
 - **30 task tiếng Việt** chỉ đủ thấy chênh lệch lớn; 21/22/21 không phân biệt được các bản. Cả ba bản chỉ đạt khoảng 70 %.
