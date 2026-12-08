@@ -14,6 +14,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# Windows consoles default to a legacy code page (e.g. cp1258) that cannot print "→" or "·": force UTF-8.
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+
 ROOT = Path(__file__).resolve().parent
 RES, SUB = ROOT / "results", ROOT / "submission"
 out: list[tuple[str, str, str]] = []

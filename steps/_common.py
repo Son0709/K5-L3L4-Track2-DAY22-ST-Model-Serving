@@ -9,6 +9,11 @@ import sys
 import time
 from pathlib import Path
 
+# Windows consoles default to a legacy code page (e.g. cp1258) that cannot print "→" or "·": force UTF-8.
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 RESULTS = ROOT / "results"
